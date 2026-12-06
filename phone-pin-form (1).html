@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in with phone and PIN</title>
+<style>
+  :root {
+    --bg: #eef3f1;
+    --surface: #ffffff;
+    --text: #14211c;
+    --muted: #5a6b64;
+    --line: #c5d2cc;
+    --accent: #0f6b4f;
+    --accent-text: #ffffff;
+    --error: #b3261e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0e1613;
+      --surface: #16211c;
+      --text: #e8f1ed;
+      --muted: #94a69e;
+      --line: #2f423a;
+      --accent: #4fc79c;
+      --accent-text: #08130f;
+      --error: #ff8a80;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: grid; place-items: center;
+    background: var(--bg); color: var(--text);
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif; padding: 16px;
+  }
+  .card {
+    width: 100%; max-width: 380px; background: var(--surface);
+    border: 1px solid var(--line); border-radius: 12px; padding: 28px;
+  }
+  h1 { font-size: 1.4rem; margin: 0 0 4px; }
+  p.sub { margin: 0 0 22px; color: var(--muted); font-size: .95rem; }
+  label { display: block; font-weight: 600; margin: 16px 0 6px; font-size: .95rem; }
+  input {
+    width: 100%; padding: 12px; font-size: 1rem; color: var(--text);
+    background: transparent; border: 1px solid var(--line); border-radius: 8px;
+  }
+  input:focus-visible, button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  input[aria-invalid="true"] { border-color: var(--error); }
+  .phone { display: flex; gap: 8px; }
+  .phone .code { width: 76px; text-align: center; flex: none; color: var(--muted); }
+  .pin-wrap { position: relative; }
+  .pin-wrap input { padding-right: 64px; letter-spacing: .3em; }
+  .toggle {
+    position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+    background: none; border: 0; color: var(--accent); font-weight: 600; cursor: pointer; padding: 8px;
+  }
+  .err { color: var(--error); font-size: .85rem; min-height: 1.1em; margin: 6px 0 0; }
+  .submit {
+    width: 100%; margin-top: 22px; padding: 13px; font-size: 1rem; font-weight: 600;
+    background: var(--accent); color: var(--accent-text); border: 0; border-radius: 8px; cursor: pointer;
+  }
+  .submit:disabled { opacity: .6; cursor: wait; }
+  .status { margin-top: 14px; font-size: .95rem; min-height: 1.2em; }
+  .status.ok { color: var(--accent); }
+</style>
+</head>
+<body>
+<main class="card">
+  <h1>Sign in</h1>
+  <p class="sub">Enter your phone number and 4-digit PIN.</p>
+
+  <div id="form" novalidate>
+    <label for="phone">Phone number</label>
+    <div class="phone">
+      <input class="code" value="+254" aria-label="Country code" readonly>
+      <input id="phone" type="tel" inputmode="numeric" autocomplete="tel-national"
+             placeholder="712345678" maxlength="10" aria-describedby="phone-err">
+    </div>
+    <p class="err" id="phone-err" role="alert"></p>
+
+    <label for="pin">PIN</label>
+    <div class="pin-wrap">
+      <input id="pin" type="password" inputmode="numeric" autocomplete="current-password"
+             maxlength="4" placeholder="••••" aria-describedby="pin-err">
+      <button type="button" class="toggle" id="toggle" aria-label="Show PIN">Show</button>
+    </div>
+    <p class="err" id="pin-err" role="alert"></p>
+
+    <button class="submit" id="submit" type="button">Sign in</button>
+    <p class="status" id="status" aria-live="polite"></p>
+  </div>
+</main>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const phone = $("phone"), pin = $("pin"), submit = $("submit"), status = $("status");
+
+  // Digits only
+  [phone, pin].forEach((el) =>
+    el.addEventListener("input", () => { el.value = el.value.replace(/\D/g, ""); })
+  );
+
+  $("toggle").addEventListener("click", () => {
+    const hidden = pin.type === "password";
+    pin.type = hidden ? "text" : "password";
+    $("toggle").textContent = hidden ? "Hide" : "Show";
+    $("toggle").setAttribute("aria-label", hidden ? "Hide PIN" : "Show PIN");
+  });
+
+  function setError(input, errId, msg) {
+    $(errId).textContent = msg;
+    input.setAttribute("aria-invalid", msg ? "true" : "false");
+    return !msg;
+  }
+
+  // Kenyan mobile: 07XXXXXXXX / 01XXXXXXXX (10 digits) or 7XXXXXXXX / 1XXXXXXXX (9 digits)
+  function validate() {
+    const p = phone.value;
+    const okPhone = /^0?[17]\d{8}$/.test(p);
+    const okPin = /^\d{4}$/.test(pin.value);
+    const a = setError(phone, "phone-err", okPhone ? "" : "Enter a valid phone number, e.g. 0712345678.");
+    const b = setError(pin, "pin-err", okPin ? "" : "PIN must be exactly 4 digits.");
+    return a && b;
+  }
+
+  async function handleSubmit() {
+    status.textContent = ""; status.className = "status";
+    if (!validate()) return;
+
+    submit.disabled = true; submit.textContent = "Signing in…";
+
+    // Normalise to international format: +2547XXXXXXXX
+    const payload = { phone: "+254" + phone.value.replace(/^0/, ""), pin: pin.value };
+
+    try {
+      // Replace with your real endpoint. Always use HTTPS.
+      const res = await fetch("/api/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) throw new Error("Invalid phone number or PIN.");
+      status.textContent = "Signed in.";
+      status.classList.add("ok");
+    } catch (e) {
+      status.textContent = e.message.includes("fetch") ? "Could not reach the server. Try again." : e.message;
+      status.style.color = "var(--error)";
+    } finally {
+      pin.value = "";               // never keep the PIN around
+      submit.disabled = false; submit.textContent = "Sign in";
+    }
+  }
+
+  submit.addEventListener("click", handleSubmit);
+  [phone, pin].forEach((el) => el.addEventListener("keydown", (e) => { if (e.key === "Enter") handleSubmit(); }));
+</script>
+</body>
+</html>
